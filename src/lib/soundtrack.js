@@ -8,6 +8,7 @@
 // every route change: travelling between stars and systems never interrupts the
 // music. An <audio> element is not paused when the tab is hidden, so the music
 // carries on behind other tabs and windows until it is paused here.
+import { resonanceCatalog } from './resonance.js';
 import { orderTracks } from './tracks.js';
 
 const FOUND = import.meta.glob('../assets/audio/*.{mp3,m4a,aac,ogg,MP3,M4A,AAC,OGG}', {
@@ -44,16 +45,31 @@ function setup() {
   const readLocal = () => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY));
-      return v && Number.isFinite(v.ts) && Date.now() - v.ts <= GRACE ? { i: v.i, t: v.t } : {};
+      return v && Number.isFinite(v.ts) && Date.now() - v.ts <= GRACE ? { i: v.i, id: v.id, t: v.t } : {};
     } catch { return {}; }
   };
   const inTab = readSession();
   const prior = Number.isInteger(inTab.i) ? inTab : readLocal();
-  let index = Number.isInteger(prior.i) && TRACKS[prior.i] ? prior.i : 0;
+  const shelf = resonanceCatalog();
+  const ids = orderTracks(Object.fromEntries(Object.keys(FOUND).map(path => [path,path.split('/').pop()]))).tracks;
+  const nativeCount = ids.length;
+  function appendSongs(songs) {
+    for (const song of songs) {
+      ids.push(song.id);
+      TRACKS.push(song.src);
+    }
+  }
+  appendSongs(shelf.tracks);
+  shelf.watch(appendSongs);
+  const restored = prior.id ? ids.indexOf(prior.id) :
+    (Number.isInteger(prior.i) && prior.i >= 0 && prior.i < nativeCount ? prior.i : -1);
+  let index = Math.max(0,restored);
+  if (restored < 0) prior.t = 0;
+
   let restTimer = null;
 
   const save = () => {
-    const at = { i: index, t: el.currentTime };
+    const at = { id:ids[index], i: index, t: el.currentTime };
     try { sessionStorage.setItem(KEY, JSON.stringify({ ...at, playing: wantPlaying })); } catch { /* private mode */ }
     try { localStorage.setItem(KEY, JSON.stringify({ ...at, ts: Date.now() })); } catch { /* private mode */ }
   };
@@ -72,10 +88,18 @@ function setup() {
   el.preload = resuming ? 'auto' : seek ? 'metadata' : 'none';
   el.src = TRACKS[index];
   const seekThen = (after) => el.addEventListener('loadedmetadata', () => {
-    if (seek && seek < el.duration) el.currentTime = seek;
+    if (index === restored && seek && seek < el.duration) el.currentTime = seek;
     if (after) after();
   }, { once: true });
 
+  // A missing network track cannot strand the native loop.
+  el.addEventListener('error', () => {
+    if (index < nativeCount || !el.error) return;
+    index = 0;
+    el.src = TRACKS[0];
+    save();
+    if (wantPlaying) start().catch(() => {});
+  });
   el.addEventListener('ended', () => {
     const wrapped = index + 1 >= TRACKS.length;
     index = (index + 1) % TRACKS.length;
