@@ -429,6 +429,7 @@ export default function App() {
 
         <div className={`pointer-events-auto relative flex shrink-0 items-center gap-1 transition-[margin] duration-300 ${dockShifted ? 'md:mr-[400px] lg:mr-[440px]' : ''}`}>
           <MusicToggle still={reducedMotion} />
+          <span id="rushi-resonance" className="flex empty:hidden max-[480px]:absolute max-[480px]:left-0.5 max-[480px]:top-10" />
           <button
             type="button"
             data-paths-toggle
